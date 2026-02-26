@@ -713,12 +713,13 @@ export class ReviewManager extends Disposable {
 	private async _closeOutdatedMultiDiffEditors(pullRequest: PullRequestModel): Promise<void> {
 		// Close any multidiff editors for this PR that may be outdated
 		const multiDiffLabel = vscode.l10n.t('Changes in Pull Request #{0}', pullRequest.number);
+		const tabInputTextMultiDiff = (vscode as unknown as { TabInputTextMultiDiff?: typeof vscode.TabInputTextDiff }).TabInputTextMultiDiff;
 
 		const closePromises: Promise<boolean>[] = [];
 		for (const tabGroup of vscode.window.tabGroups.all) {
 			for (const tab of tabGroup.tabs) {
 				// Check if this is a TabInputTextMultiDiff with matching label
-				if (tab.input instanceof vscode.TabInputTextMultiDiff && tab.label.startsWith(multiDiffLabel)) {
+				if (tabInputTextMultiDiff && (tab.input instanceof tabInputTextMultiDiff) && tab.label.startsWith(multiDiffLabel)) {
 					Logger.appendLine(`Closing outdated multidiff editor for PR #${pullRequest.number}`, this.id);
 					closePromises.push(Promise.resolve(vscode.window.tabGroups.close(tab)));
 				}
