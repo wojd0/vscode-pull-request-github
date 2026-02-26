@@ -276,17 +276,26 @@ async function init(
 	context.subscriptions.push(issuesFeatures);
 	await issuesFeatures.initialize();
 
-	const workspaceContextProvider = new WorkspaceContextProvider(reposManager, git);
-	context.subscriptions.push(workspaceContextProvider);
-	context.subscriptions.push(vscode.chat.registerChatWorkspaceContextProvider('githubpr', workspaceContextProvider));
-	workspaceContextProvider.initialize();
-	const pullRequestContextProvider = new PullRequestContextProvider(prsTreeModel, reposManager, context);
-	context.subscriptions.push(pullRequestContextProvider);
-	context.subscriptions.push(vscode.chat.registerChatExplicitContextProvider('githubpr', pullRequestContextProvider));
-	context.subscriptions.push(vscode.chat.registerChatResourceContextProvider({ scheme: 'webview-panel', pattern: '**/webview-PullRequestOverview**' }, 'githubpr', pullRequestContextProvider));
-	const issueContextProvider = new IssueContextProvider(issueStateManager, reposManager, context);
-	context.subscriptions.push(vscode.chat.registerChatExplicitContextProvider('githubissue', issueContextProvider));
-	context.subscriptions.push(vscode.chat.registerChatResourceContextProvider({ scheme: 'webview-panel', pattern: '**/webview-IssueOverview**' }, 'githubissue', issueContextProvider));
+	const chatApi = vscode.chat as unknown as {
+		registerChatWorkspaceContextProvider?: typeof vscode.chat.registerChatWorkspaceContextProvider;
+		registerChatExplicitContextProvider?: typeof vscode.chat.registerChatExplicitContextProvider;
+		registerChatResourceContextProvider?: typeof vscode.chat.registerChatResourceContextProvider;
+	};
+	if (chatApi.registerChatWorkspaceContextProvider && chatApi.registerChatExplicitContextProvider && chatApi.registerChatResourceContextProvider) {
+		const workspaceContextProvider = new WorkspaceContextProvider(reposManager, git);
+		context.subscriptions.push(workspaceContextProvider);
+		context.subscriptions.push(chatApi.registerChatWorkspaceContextProvider('githubpr', workspaceContextProvider));
+		workspaceContextProvider.initialize();
+		const pullRequestContextProvider = new PullRequestContextProvider(prsTreeModel, reposManager, context);
+		context.subscriptions.push(pullRequestContextProvider);
+		context.subscriptions.push(chatApi.registerChatExplicitContextProvider('githubpr', pullRequestContextProvider));
+		context.subscriptions.push(chatApi.registerChatResourceContextProvider({ scheme: 'webview-panel', pattern: '**/webview-PullRequestOverview**' }, 'githubpr', pullRequestContextProvider));
+		const issueContextProvider = new IssueContextProvider(issueStateManager, reposManager, context);
+		context.subscriptions.push(chatApi.registerChatExplicitContextProvider('githubissue', issueContextProvider));
+		context.subscriptions.push(chatApi.registerChatResourceContextProvider({ scheme: 'webview-panel', pattern: '**/webview-IssueOverview**' }, 'githubissue', issueContextProvider));
+	} else {
+		Logger.appendLine('Chat context APIs are unavailable. Skipping chat context registration.', ACTIVATION);
+	}
 
 	const notificationsFeatures = new NotificationsFeatureRegister(credentialStore, reposManager, telemetry, notificationsManager);
 	context.subscriptions.push(notificationsFeatures);

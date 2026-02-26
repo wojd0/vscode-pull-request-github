@@ -146,8 +146,18 @@ export class NotificationsProvider extends Disposable {
 			notificationBatches.push(notifications.slice(i, i + notificationBatchSize));
 		}
 
-		const models = await vscode.lm.selectChatModels({ vendor: 'copilot', family: 'gpt-4o' });
-		const prioritizedBatches = await Promise.all(notificationBatches.map(batch => this._prioritizeNotificationBatch(batch, models[0])));
+		const selectChatModels = (vscode.lm as unknown as { selectChatModels?: typeof vscode.lm.selectChatModels }).selectChatModels;
+		if (!selectChatModels) {
+			return [];
+		}
+
+		const models = await selectChatModels({ vendor: 'copilot', family: 'gpt-4o' });
+		const model = models[0];
+		if (!model) {
+			return [];
+		}
+
+		const prioritizedBatches = await Promise.all(notificationBatches.map(batch => this._prioritizeNotificationBatch(batch, model)));
 		return prioritizedBatches.flat();
 	}
 
