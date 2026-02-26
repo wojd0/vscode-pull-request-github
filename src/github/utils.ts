@@ -102,14 +102,46 @@ export function threadRange(startLine: number, endLine: number, endCharacter?: n
 }
 
 export async function setReplyAuthor(thread: vscode.CommentThread | vscode.CommentThread2, currentUser: IAccount, context: vscode.ExtensionContext) {
+	const name = currentUser.name ?? currentUser.login;
 	if (currentUser.avatarUrl) {
 		const thread2 = thread as vscode.CommentThread2;
-		thread2.canReply = { name: currentUser.name ?? currentUser.login, iconPath: vscode.Uri.parse(currentUser.avatarUrl) };
-		const uri = await DataUri.avatarCirclesAsImageDataUris(context, [currentUser], 28, 28);
-		thread2.canReply = { name: currentUser.name ?? currentUser.login, iconPath: uri[0] };
-	} else {
-		thread.canReply = true;
+		try {
+			thread2.canReply = { name, iconPath: vscode.Uri.parse(currentUser.avatarUrl) };
+			const uri = await DataUri.avatarCirclesAsImageDataUris(context, [currentUser], 28, 28);
+			thread2.canReply = { name, iconPath: uri[0] };
+			return;
+		} catch {
+		}
 	}
+	thread.canReply = true;
+}
+
+function getResolvedThreadState(thread: vscode.CommentThread | vscode.CommentThread2): vscode.CommentThreadState | undefined {
+	const state = (thread as vscode.CommentThread2).state as vscode.CommentThreadState | { resolved?: vscode.CommentThreadState } | undefined;
+	if (typeof state === 'number') {
+		return state;
+	}
+	return state?.resolved;
+}
+
+function getThreadApplicabilityState(thread: vscode.CommentThread | vscode.CommentThread2): number | undefined {
+	const state = (thread as vscode.CommentThread2).state as vscode.CommentThreadState | { applicability?: number } | undefined;
+	if (!state || typeof state === 'number') {
+		return undefined;
+	}
+	return state.applicability;
+}
+
+function setThreadState(thread: vscode.CommentThread | vscode.CommentThread2, resolved: vscode.CommentThreadState, isOutdated: boolean) {
+	const applicability = (vscode as unknown as { CommentThreadApplicability?: { Current: number; Outdated: number } }).CommentThreadApplicability;
+	if (applicability) {
+		try {
+			(thread as vscode.CommentThread2).state = { resolved, applicability: isOutdated ? applicability.Outdated : applicability.Current };
+			return;
+		} catch {
+		}
+	}
+	(thread as vscode.CommentThread).state = resolved;
 }
 
 export function createVSCodeCommentThreadForReviewThread(
@@ -127,7 +159,6 @@ export function createVSCodeCommentThreadForReviewThread(
 
 	vscodeThread.comments = thread.comments.map(comment => new GHPRComment(context, comment, vscodeThread as GHPRCommentThread, githubRepositories));
 	const resolved = isResolvedToResolvedState(thread.isResolved);
-	let applicability = vscode.CommentThreadApplicability.Current;
 
 	if (thread.viewerCanResolve && !thread.isResolved) {
 		vscodeThread.contextValue = 'canResolve';
@@ -135,10 +166,9 @@ export function createVSCodeCommentThreadForReviewThread(
 		vscodeThread.contextValue = 'canUnresolve';
 	}
 	if (thread.isOutdated) {
-		vscodeThread.contextValue += 'outdated';
-		applicability = vscode.CommentThreadApplicability.Outdated;
+		vscodeThread.contextValue = `${vscodeThread.contextValue ?? ''}outdated`;
 	}
-	vscodeThread.state = { resolved, applicability };
+	setThreadState(vscodeThread, resolved, thread.isOutdated);
 
 	updateCommentThreadLabel(vscodeThread as GHPRCommentThread);
 	vscodeThread.collapsibleState = getCommentCollapsibleState(thread, undefined, currentUser.login);
@@ -200,16 +230,14 @@ export function updateThread(context: vscode.ExtensionContext, vscodeThread: GHP
 	}
 
 	if (reviewThread.isOutdated) {
-		vscodeThread.contextValue += 'outdated';
+		vscodeThread.contextValue = `${vscodeThread.contextValue ?? ''}outdated`;
 	}
 
 	const newResolvedState = isResolvedToResolvedState(reviewThread.isResolved);
-	const newApplicabilityState = reviewThread.isOutdated ? vscode.CommentThreadApplicability.Outdated : vscode.CommentThreadApplicability.Current;
-	if ((vscodeThread.state?.resolved !== newResolvedState) || (vscodeThread.state?.applicability !== newApplicabilityState)) {
-		vscodeThread.state = {
-			resolved: newResolvedState,
-			applicability: newApplicabilityState
-		};
+	const applicability = (vscode as unknown as { CommentThreadApplicability?: { Current: number; Outdated: number } }).CommentThreadApplicability;
+	const newApplicabilityState = applicability ? (reviewThread.isOutdated ? applicability.Outdated : applicability.Current) : undefined;
+	if ((getResolvedThreadState(vscodeThread) !== newResolvedState) || (newApplicabilityState !== undefined && getThreadApplicabilityState(vscodeThread) !== newApplicabilityState)) {
+		setThreadState(vscodeThread, newResolvedState, reviewThread.isOutdated);
 	}
 	vscodeThread.collapsibleState = getCommentCollapsibleState(reviewThread, expand, currentUser, isNewlyAdded);
 	if (range) {
@@ -232,7 +260,7 @@ export function updateThread(context: vscode.ExtensionContext, vscodeThread: GHP
 }
 
 export function updateCommentThreadLabel(thread: GHPRCommentThread) {
-	if (thread.state?.resolved === vscode.CommentThreadState.Resolved) {
+	if (getResolvedThreadState(thread) === vscode.CommentThreadState.Resolved) {
 		thread.label = vscode.l10n.t('Marked as resolved');
 		return;
 	}

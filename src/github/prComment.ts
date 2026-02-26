@@ -63,6 +63,14 @@ export namespace GHPRCommentThread {
 	}
 }
 
+function withAlertSyntax(markdown: vscode.MarkdownString): vscode.MarkdownString {
+	const markdownWithAlertSyntax = markdown as vscode.MarkdownString & { supportAlertSyntax?: boolean };
+	if (typeof markdownWithAlertSyntax.supportAlertSyntax === 'boolean') {
+		markdownWithAlertSyntax.supportAlertSyntax = true;
+	}
+	return markdown;
+}
+
 abstract class CommentBase implements vscode.Comment {
 	public abstract commentId: undefined | string;
 
@@ -196,9 +204,7 @@ export class TemporaryComment extends CommentBase {
 	}
 
 	get body(): string | vscode.MarkdownString {
-		const s = new vscode.MarkdownString(this.input);
-		s.supportAlertSyntax = true;
-		return s;
+		return withAlertSyntax(new vscode.MarkdownString(this.input));
 	}
 
 	get author(): vscode.CommentAuthorInformation {
@@ -520,15 +526,11 @@ ${lineContents}
 		if (this.mode === vscode.CommentMode.Editing) {
 			return this._rawBody;
 		}
-		const s = new vscode.MarkdownString(this.replacedBody);
-		s.supportAlertSyntax = true;
-		return s;
+		return withAlertSyntax(new vscode.MarkdownString(this.replacedBody));
 	}
 
 	protected getCancelEditBody() {
-		const s = new vscode.MarkdownString(this.rawComment.body);
-		s.supportAlertSyntax = true;
-		return s;
+		return withAlertSyntax(new vscode.MarkdownString(this.rawComment.body));
 	}
 }
 
